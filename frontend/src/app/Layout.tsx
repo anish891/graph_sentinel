@@ -13,9 +13,10 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
-import { NavLink, Outlet } from "react-router-dom";
+import { Suspense, useEffect } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 
-import { Badge, SyntheticNotice } from "../components/ui";
+import { Badge, Spinner, SyntheticNotice } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../lib/api";
 import { isRealLlm, llmLabel } from "../lib/llm";
@@ -31,6 +32,12 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
+function pageTitle(pathname: string): string {
+  if (/^\/investigations\/./.test(pathname)) return `Investigation ${pathname.split("/")[2]} · GraphSentinel AI`;
+  const page = NAV.find((n) => n.to === pathname);
+  return page ? `${page.label} · GraphSentinel AI` : "GraphSentinel AI";
+}
+
 function StatusDot({ ok, label }: { ok: boolean | undefined; label: string }) {
   return (
     <span className="flex items-center gap-1.5 text-[11px] text-muted" title={`${label}: ${ok ? "reachable" : "unavailable"}`}>
@@ -42,6 +49,10 @@ function StatusDot({ ok, label }: { ok: boolean | undefined; label: string }) {
 
 export function Layout() {
   const { me, logout } = useAuth();
+  const { pathname } = useLocation();
+  useEffect(() => {
+    document.title = pageTitle(pathname);
+  }, [pathname]);
   const status = useQuery({ queryKey: ["status"], queryFn: api.status, refetchInterval: 30_000 });
   const pending = useQuery({
     queryKey: ["actions", "pending-count"],
@@ -51,6 +62,12 @@ export function Layout() {
   const s = status.data;
   return (
     <div className="flex h-full">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-panel-2 focus:px-3 focus:py-2 focus:text-sm"
+      >
+        Skip to main content
+      </a>
       <aside className="hidden w-56 shrink-0 flex-col border-r border-line bg-panel md:flex">
         <div className="flex items-center gap-2 px-4 py-4">
           <ShieldCheck className="size-6 text-accent" aria-hidden />
@@ -88,9 +105,9 @@ export function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center gap-2 border-b border-line bg-panel/70 px-4 py-2 backdrop-blur md:px-6">
           <nav aria-label="Mobile" className="flex gap-1 overflow-x-auto md:hidden">
-            {NAV.slice(0, 6).map(({ to, icon: Icon, label, end }) => (
-              <NavLink key={to} to={to} end={end} aria-label={label} className={({ isActive }) => clsx("rounded p-1.5", isActive ? "text-sky-300" : "text-muted")}>
-                <Icon className="size-4" />
+            {NAV.map(({ to, icon: Icon, label, end }) => (
+              <NavLink key={to} to={to} end={end} aria-label={label} title={label} className={({ isActive }) => clsx("rounded p-1.5", isActive ? "text-sky-300" : "text-muted")}>
+                <Icon className="size-4" aria-hidden />
               </NavLink>
             ))}
           </nav>
@@ -111,13 +128,15 @@ export function Layout() {
                 {me.name} <span className="text-faint">· {me.role}</span>
               </span>
               <button onClick={() => void logout()} className="rounded p-1.5 text-muted hover:bg-panel-2 hover:text-ink" aria-label="Sign out">
-                <LogOut className="size-4" />
+                <LogOut className="size-4" aria-hidden />
               </button>
             </div>
           )}
         </header>
-        <main className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
-          <Outlet />
+        <main id="main" tabIndex={-1} className="outline-none scrollbar-thin min-h-0 flex-1 overflow-y-auto px-4 py-5 md:px-6">
+          <Suspense fallback={<Spinner />}>
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

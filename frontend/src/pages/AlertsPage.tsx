@@ -4,7 +4,7 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { Badge, Button, Card, EmptyState, ErrorState, KeyValue, Mono, Pagination, SeverityBadge, Spinner, VerdictBadge } from "../components/ui";
+import { Badge, buttonClass, Card, EmptyState, ErrorState, KeyValue, Mono, Pagination, SeverityBadge, Spinner, VerdictBadge } from "../components/ui";
 import { EvidenceCard } from "../features/EvidencePanel";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../lib/api";
@@ -60,7 +60,7 @@ export function AlertsPage() {
                 }}
                 placeholder="Search id or title"
                 maxLength={64}
-                className="w-56 rounded-lg border border-line-strong bg-bg py-1.5 pl-8 pr-2 text-[13px] outline-none focus:border-sky-400"
+                className="w-56 rounded-lg border border-line-strong bg-bg py-1.5 pl-8 pr-2 text-[13px] focus:border-sky-400"
               />
             </label>
             {SEVERITIES.map((s) => (
@@ -87,11 +87,11 @@ export function AlertsPage() {
               <table className="w-full text-[13px]">
                 <thead className="text-left text-[11px] uppercase tracking-wider text-faint">
                   <tr>
-                    <th className="py-2 font-medium">Alert</th>
-                    <th className="py-2 font-medium">Severity</th>
-                    <th className="py-2 font-medium">Status</th>
-                    <th className="py-2 font-medium">Source</th>
-                    <th className="py-2 font-medium">Detected</th>
+                    <th scope="col" className="py-2 font-medium">Alert</th>
+                    <th scope="col" className="py-2 font-medium">Severity</th>
+                    <th scope="col" className="py-2 font-medium">Status</th>
+                    <th scope="col" className="py-2 font-medium">Source</th>
+                    <th scope="col" className="py-2 font-medium">Detected</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -181,8 +181,8 @@ function AlertDetailPanel({ id }: { id: string }) {
           </section>
         )}
         {can("investigations:create") ? (
-          <Link to={`/investigate?alert=${encodeURIComponent(alert.id)}`}>
-            <Button variant="primary" className="w-full">Investigate {alert.id}</Button>
+          <Link to={`/investigate?alert=${encodeURIComponent(alert.id)}`} className={buttonClass("primary", "md", "w-full")}>
+            Investigate {alert.id}
           </Link>
         ) : (
           <p className="text-[12px] text-faint">Investigator role required to start an investigation.</p>

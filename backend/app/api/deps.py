@@ -28,6 +28,13 @@ def get_state(request: Request) -> AppState:
 StateDep = Annotated[AppState, Depends(get_state)]
 
 
+def check_csrf(request: Request, csrf: str) -> None:
+    # Compare bytes: compare_digest raises TypeError for non-ASCII strings.
+    header = request.headers.get(CSRF_HEADER, "")
+    if not csrf or not hmac.compare_digest(header.encode(), csrf.encode()):
+        raise PermissionDeniedError("CSRF token missing or invalid.")
+
+
 async def get_principal(request: Request, state: StateDep) -> Principal:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
@@ -43,9 +50,7 @@ async def get_principal(request: Request, state: StateDep) -> Principal:
             raise AuthenticationRequiredError()
         principal, csrf = state.tokens.verify_demo(cookie)
         if request.method in _UNSAFE:
-            header = request.headers.get(CSRF_HEADER, "")
-            if not csrf or not hmac.compare_digest(header, csrf):
-                raise PermissionDeniedError("CSRF token missing or invalid.")
+            check_csrf(request, csrf)
     request.state.principal = principal
     return principal
 

@@ -70,14 +70,15 @@ def create_app(settings: Settings | None = None, provider_factory: Any = None) -
             await container.db.close()
             log.info("shutdown.complete")
 
+    docs = settings.app_env != "production"  # the docs pages load scripts from a CDN
     app = FastAPI(
         title="GraphSentinel AI API",
         version="0.1.0",
         description=API_DESCRIPTION,
         lifespan=lifespan,
-        docs_url="/api/docs",
-        redoc_url="/api/redoc",
-        openapi_url="/api/v1/openapi.json",
+        docs_url="/api/docs" if docs else None,
+        redoc_url="/api/redoc" if docs else None,
+        openapi_url="/api/v1/openapi.json" if docs else None,
     )
     app.add_middleware(
         CORSMiddleware,

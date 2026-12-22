@@ -45,10 +45,11 @@ async def list_investigations(
         Literal["queued", "running", "completed", "inconclusive", "failed"] | None, Query(alias="status")
     ] = None,
     target_id: Annotated[str | None, Query(pattern=ENTITY_ID_PATTERN)] = None,
+    ids: Annotated[list[Annotated[str, Query(pattern=ENTITY_ID_PATTERN)]] | None, Query(max_length=100)] = None,
     principal: Principal = Read,
 ) -> Page[InvestigationSummary]:
     items, total = await state.investigation_store.list_page(
-        principal.tenant, offset=page.offset, limit=page.page_size, status=status_, target_id=target_id
+        principal.tenant, offset=page.offset, limit=page.page_size, status=status_, target_id=target_id, ids=ids
     )
     return Page(items=items, total=total, page=page.page, page_size=page.page_size)
 

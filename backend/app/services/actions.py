@@ -124,6 +124,7 @@ class ActionService:
         self, principal: Principal, action_id: str, req: CancelRequest, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
         if not principal.can(Permission.CANCEL_ACTION):
+            await self._denied(principal, action_id, "cancel", "missing permission actions:cancel")
             raise PermissionDeniedError("Cancelling actions requires the investigator or admin role.")
         return await self._decide(
             principal,
@@ -313,9 +314,8 @@ class ActionService:
     # ---- expiry -------------------------------------------------------------------------------------
     async def expire_stale(self, tenant: str) -> int:
         expired = 0
-        for aid in await self.store.pending_ids(tenant):
-            action = await self.store.get(tenant, aid)
-            if action and (exp := parse_iso(action.expires_at)) and exp < utcnow():
+        for action in await self.store.overdue(tenant, now_iso()):
+            if (exp := parse_iso(action.expires_at)) and exp < utcnow():
                 async with self.db.transaction() as conn:
                     v = action.version
                     action.status = ActionStatus.EXPIRED

@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     # ---- auth --------------------------------------------------------------
     auth_mode: Literal["demo", "oidc"] = "demo"
     auth_secret_key: SecretStr | None = None
+    # Set when TLS is terminated by a proxy in front of nginx, so demo cookies are still marked Secure.
+    cookie_secure: bool = False
     session_ttl_minutes: int = Field(default=480, ge=5, le=24 * 60)
     oidc_issuer: str | None = None
     oidc_audience: str | None = None
@@ -101,6 +103,8 @@ class Settings(BaseSettings):
     agent_investigation_timeout_seconds: float = Field(default=480, gt=0, le=1800)
     agent_token_budget: int = Field(default=80000, ge=1000)
     agent_max_concurrent_investigations: int = Field(default=4, ge=1, le=64)
+    # Real-LLM investigations one user may start in any 24 hours (0 = no limit). The mock planner is free.
+    agent_max_investigations_per_user_per_day: int = Field(default=50, ge=0)
     agent_require_approval: bool = True
 
     # ---- actions ---------------------------------------------------------------------
@@ -114,6 +118,8 @@ class Settings(BaseSettings):
 
     # ---- HTTP hardening ----------------------------------------------------------------
     rate_limit_per_minute: int = Field(default=240, ge=10)
+    # Per client IP: demo login needs no credentials and every login appends an audit row.
+    login_rate_limit_per_minute: int = Field(default=30, ge=1)
     max_request_bytes: int = Field(default=65536, ge=1024, le=10 * 1024 * 1024)
 
     # ---- observability -------------------------------------------------------------------
@@ -158,12 +164,19 @@ class Settings(BaseSettings):
     def _hard_rules(self) -> Settings:
         if not self.simulation_only:
             raise ValueError("SIMULATION_ONLY=false is not supported: no real response executors are implemented.")
+        for name in ("auth_secret_key", "falkordb_password"):
+            secret: SecretStr | None = getattr(self, name)
+            if secret is not None and secret.get_secret_value().startswith("replace-with-"):
+                raise ValueError(f"{name.upper()} still has its .env.example placeholder; run `make env` or set it.")
         if self.app_env == "production":
             problems = []
             if self.demo_mode:
                 problems.append("DEMO_MODE must be false in production")
             if self.auth_mode != "oidc":
                 problems.append("AUTH_MODE must be 'oidc' in production (demo auth is not real auth)")
+            if not (self.oidc_issuer and self.oidc_audience and self.oidc_jwks_url):
+                # Without an issuer, tokens from any issuer that shares the JWKS would be accepted.
+                problems.append("OIDC_ISSUER, OIDC_AUDIENCE and OIDC_JWKS_URL are required in production")
             if self.multi_tenant:
                 problems.append("MULTI_TENANT is not supported in production (tenant isolation incomplete)")
             if self.llm_provider == "mock":

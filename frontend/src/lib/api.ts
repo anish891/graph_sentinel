@@ -20,6 +20,22 @@ import type {
 
 const BASE = "/api/v1";
 
+function fallbackMessage(status: number): string {
+  if (status === 429) return "Too many requests. Wait a moment and try again.";
+  if (status >= 502 && status <= 504) return "The server is unavailable right now. Try again shortly.";
+  return `Request failed (${status})`;
+}
+
+/** The proxy answers some errors with an HTML page, so a body is not always JSON. */
+function parseJson(text: string): { ok: boolean; data: unknown } {
+  if (!text) return { ok: true, data: null };
+  try {
+    return { ok: true, data: JSON.parse(text) };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -27,11 +43,11 @@ export class ApiError extends Error {
   readonly details: Record<string, unknown>;
 
   constructor(status: number, body: ApiErrorBody | null) {
-    super(body?.error.message ?? `Request failed (${status})`);
+    super(body?.error?.message ?? fallbackMessage(status));
     this.status = status;
-    this.code = body?.error.code ?? "http_error";
-    this.requestId = body?.error.request_id ?? null;
-    this.details = body?.error.details ?? {};
+    this.code = body?.error?.code ?? "http_error";
+    this.requestId = body?.error?.request_id ?? null;
+    this.details = body?.error?.details ?? {};
   }
 }
 
@@ -70,8 +86,8 @@ async function request<T>(
     signal: opts.signal,
   });
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : null;
-  if (!res.ok) throw new ApiError(res.status, data as ApiErrorBody | null);
+  const { ok, data } = parseJson(text);
+  if (!res.ok || !ok) throw new ApiError(res.status, data as ApiErrorBody | null);
   return data as T;
 }
 

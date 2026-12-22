@@ -39,13 +39,13 @@ export function HistoryPage() {
             <table className="w-full text-[13px]">
               <thead className="text-left text-[11px] uppercase tracking-wider text-faint">
                 <tr>
-                  <th className="py-2 font-medium"><span className="sr-only">Compare</span></th>
-                  <th className="py-2 font-medium">Investigation</th>
-                  <th className="py-2 font-medium">Target</th>
-                  <th className="py-2 font-medium">Verdict</th>
-                  <th className="py-2 font-medium">Risk</th>
-                  <th className="py-2 font-medium">Provider</th>
-                  <th className="py-2 font-medium">Created</th>
+                  <th scope="col" className="py-2 font-medium"><span className="sr-only">Compare</span></th>
+                  <th scope="col" className="py-2 font-medium">Investigation</th>
+                  <th scope="col" className="py-2 font-medium">Target</th>
+                  <th scope="col" className="py-2 font-medium">Verdict</th>
+                  <th scope="col" className="py-2 font-medium">Risk</th>
+                  <th scope="col" className="py-2 font-medium">Provider</th>
+                  <th scope="col" className="py-2 font-medium">Created</th>
                 </tr>
               </thead>
               <tbody>
@@ -90,7 +90,7 @@ function Compare({ a, b }: { a: string; b: string }) {
   return (
     <Card title="Comparison">
       <table className="w-full text-[13px]">
-        <thead><tr className="text-left text-[11px] text-faint"><th /><th className="pb-1"><Mono>{a}</Mono></th><th className="pb-1"><Mono>{b}</Mono></th></tr></thead>
+        <thead><tr className="text-left text-[11px] text-faint"><td /><th scope="col" className="pb-1"><Mono>{a}</Mono></th><th scope="col" className="pb-1"><Mono>{b}</Mono></th></tr></thead>
         <tbody>
           {rows.map(([label, fn]) => (
             <tr key={label} className="border-t border-line"><td className="py-1.5 pr-3 text-faint">{label}</td><td className="py-1.5 pr-3">{fn(qa.data!)}</td><td className="py-1.5">{fn(qb.data!)}</td></tr>

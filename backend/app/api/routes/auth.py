@@ -7,9 +7,9 @@ from typing import Any
 from fastapi import APIRouter, Request, Response
 from pydantic import Field
 
-from app.api.deps import CSRF_COOKIE, SESSION_COOKIE, PrincipalDep, StateDep
+from app.api.deps import CSRF_COOKIE, SESSION_COOKIE, PrincipalDep, StateDep, check_csrf
 from app.auth.tokens import DEMO_USERS
-from app.core.errors import NotFoundError, ValidationFailedError
+from app.core.errors import AuthenticationRequiredError, NotFoundError, ValidationFailedError
 from app.schemas.common import StrictModel
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -43,7 +43,8 @@ async def demo_login(body: DemoLoginRequest, request: Request, response: Respons
     if user is None:
         raise ValidationFailedError("Unknown demo user.")
     token, csrf, ttl = state.tokens.issue_demo(user)
-    secure = request.url.scheme == "https" or state.settings.app_env == "production"
+    # COOKIE_SECURE covers TLS terminated by a proxy in front of nginx, where this app only sees http.
+    secure = state.settings.cookie_secure or request.url.scheme == "https" or state.settings.app_env == "production"
     response.set_cookie(SESSION_COOKIE, token, max_age=ttl, httponly=True, secure=secure, samesite="strict", path="/")
     response.set_cookie(CSRF_COOKIE, csrf, max_age=ttl, httponly=False, secure=secure, samesite="strict", path="/")
     await state.audit.record(
@@ -66,7 +67,15 @@ async def demo_login(body: DemoLoginRequest, request: Request, response: Respons
 
 
 @router.post("/logout", summary="End the session")
-async def logout(response: Response) -> dict[str, str]:
+async def logout(request: Request, response: Response, state: StateDep) -> dict[str, str]:
+    cookie = request.cookies.get(SESSION_COOKIE)
+    if cookie and state.settings.auth_mode == "demo":
+        try:
+            _, csrf = state.tokens.verify_demo(cookie)
+        except AuthenticationRequiredError:
+            pass  # expired or invalid session: just clear it
+        else:
+            check_csrf(request, csrf)  # another site must not be able to sign the user out
     response.delete_cookie(SESSION_COOKIE, path="/")
     response.delete_cookie(CSRF_COOKIE, path="/")
     return {"status": "logged_out"}

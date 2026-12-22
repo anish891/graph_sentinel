@@ -50,12 +50,13 @@ class TokenBucket:
 
 
 def rate_limit_key(request: Request) -> str:
-    """Key on the *verified* demo session principal, else on the client address.
+    """Key on the *verified* demo session principal plus client address, else on the client address.
 
     The raw cookie or Authorization header must not be the key: an unauthenticated client could send a
     new random value per request and get a fresh bucket each time. Bearer tokens are not verified here
     (OIDC verification may need a network call), so bearer and anonymous traffic is keyed by client IP.
     """
+    ip = request.client.host if request.client else "unknown"
     cookie = request.cookies.get("gs_session")
     container = getattr(request.app.state, "container", None)
     if cookie and container is not None and container.settings.auth_mode == "demo":
@@ -64,8 +65,9 @@ def rate_limit_key(request: Request) -> str:
         except AppError:
             pass
         else:
-            return f"user:{principal.id}"
-    return f"ip:{request.client.host if request.client else 'unknown'}"
+            # Demo identities are shared by everyone who picks them, so one visitor must not exhaust another's.
+            return f"user:{principal.id}:{ip}"
+    return f"ip:{ip}"
 
 
 def _error(status: int, code: str, message: str, rid: str) -> JSONResponse:
@@ -78,6 +80,7 @@ def _error(status: int, code: str, message: str, rid: str) -> JSONResponse:
 
 def install_middleware(app: FastAPI, settings: Settings) -> None:
     bucket = TokenBucket(settings.rate_limit_per_minute)
+    login_bucket = TokenBucket(settings.login_rate_limit_per_minute)
 
     @app.middleware("http")
     async def hardening(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
@@ -101,6 +104,11 @@ def install_middleware(app: FastAPI, settings: Settings) -> None:
             if limited and not bucket.allow(rate_limit_key(request)):
                 status = 429
                 return _error(429, "rate_limited", "Too many requests.", rid)
+            if request.url.path.endswith("/auth/demo-login") and not login_bucket.allow(
+                request.client.host if request.client else "unknown"
+            ):
+                status = 429
+                return _error(429, "rate_limited", "Too many sign-in attempts.", rid)
             response = await call_next(request)
             status = response.status_code
             r = request.scope.get("route")

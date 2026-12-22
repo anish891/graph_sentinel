@@ -7,7 +7,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { GraphLegend, GraphView } from "../components/graph/GraphView";
 import { NodeInspector } from "../components/graph/NodeInspector";
 import { PathChain } from "../components/graph/PathChain";
-import { Badge, Button, Card, EmptyState, ErrorState, Mono, SeverityBadge, Spinner, Tabs, VerdictBadge } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorState, Mono, SeverityBadge, Spinner, TabPanel, Tabs, VerdictBadge } from "../components/ui";
 import { ActionCard } from "../features/ActionCard";
 import { EvidencePanel } from "../features/EvidencePanel";
 import { RefChips } from "../features/RefChips";
@@ -63,7 +63,7 @@ export function NewInvestigationPage() {
                 setTarget(e.target.value);
                 setQuestion((q) => q.replace(/ALT-\d+/g, e.target.value));
               }}
-              className="mt-1 w-full rounded-lg border border-line-strong bg-bg px-3 py-2 text-ink outline-none focus:border-sky-400"
+              className="mt-1 w-full rounded-lg border border-line-strong bg-bg px-3 py-2 text-ink focus:border-sky-400"
             >
               {alerts.data?.items.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -79,7 +79,7 @@ export function NewInvestigationPage() {
               onChange={(e) => setQuestion(e.target.value)}
               rows={4}
               maxLength={2000}
-              className="mt-1 w-full rounded-lg border border-line-strong bg-bg p-3 text-ink outline-none focus:border-sky-400"
+              className="mt-1 w-full rounded-lg border border-line-strong bg-bg p-3 text-ink focus:border-sky-400"
             />
           </label>
           <div>
@@ -113,6 +113,8 @@ export function NewInvestigationPage() {
 }
 
 // ---------------------------------------------------------------------------------------------
+const EVIDENCE_LABELS = ["Evidence"];
+
 type TabId = "summary" | "evidence" | "risk" | "actions" | "trace" | "paths";
 
 export function InvestigationPage() {
@@ -190,7 +192,7 @@ function Workspace({ r }: { r: InvestigationResult }) {
         {r.risk && <RiskScore risk={r.risk} />}
       </div>
 
-      {r.error && <ErrorState error={new Error(r.error)} />}
+      {r.error && <ErrorState message={r.error} />}
       {running && (
         <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-3 text-[13px] text-sky-100">
           Investigating — {r.tool_calls.length} graph tool call(s) so far. Results update live.
@@ -231,7 +233,7 @@ function Workspace({ r }: { r: InvestigationResult }) {
                 highlightPathId={activePath}
                 selectedNodeId={nodeId}
                 onSelectNode={setNodeId}
-                hideLabels={hideEvidence ? ["Evidence"] : []}
+                hideLabels={hideEvidence ? EVIDENCE_LABELS : undefined}
                 pathOnly={pathOnly}
               />
             ) : running ? (
@@ -286,6 +288,7 @@ function Workspace({ r }: { r: InvestigationResult }) {
         <div className="px-4 pt-2">
           <Tabs<TabId>
             label="Investigation sections"
+            panelId="investigation-panel"
             value={tab}
             onChange={setTab}
             tabs={[
@@ -298,7 +301,7 @@ function Workspace({ r }: { r: InvestigationResult }) {
             ]}
           />
         </div>
-        <div className="p-4">
+        <TabPanel id="investigation-panel" tab={tab} className="p-4">
           {tab === "summary" && <Summary r={r} onRef={onRef} />}
           {tab === "evidence" && (
             <EvidencePanel supporting={r.supporting_evidence} contradicting={r.contradicting_evidence} highlightId={evidenceId} />
@@ -344,7 +347,7 @@ function Workspace({ r }: { r: InvestigationResult }) {
               ))}
             </ul>
           )}
-        </div>
+        </TabPanel>
       </Card>
     </div>
   );

@@ -86,6 +86,10 @@ class RiskEngine:
         for e in ctx.evidence.values():
             if e.excluded_from_scoring:
                 notes.append(f"Evidence {e.id} excluded from scoring: {e.exclusion_reason}.")
+            elif e.suspected_prompt_injection:
+                notes.append(
+                    f"Evidence {e.id} contains instruction-like text; it still counts because it supports risk."
+                )
         supporting = [e for e in usable if e.stance == "supports"]
         contradicting = [e for e in usable if e.stance == "contradicts"]
         dist = ctx.distances()

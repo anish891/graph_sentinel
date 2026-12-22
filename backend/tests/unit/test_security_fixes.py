@@ -72,12 +72,12 @@ def test_unverified_cookie_is_not_a_rate_limit_key() -> None:
     assert k1 == k2 == "ip:198.51.100.7"
 
 
-def test_verified_session_is_keyed_by_principal() -> None:
+def test_verified_session_is_keyed_by_principal_and_address() -> None:
     settings = Settings(auth_secret_key=SECRET, app_env="test")
     app = _app(settings)
     token, _, _ = app.state.container.tokens.issue_demo(DEMO_USERS["alice"])  # type: ignore[attr-defined]
-    assert rate_limit_key(_request(app, cookie=token, client="203.0.113.1")) == "user:demo:alice"
-    assert rate_limit_key(_request(app, cookie=token, client="203.0.113.2")) == "user:demo:alice"
+    assert rate_limit_key(_request(app, cookie=token, client="203.0.113.1")) == "user:demo:alice:203.0.113.1"
+    assert rate_limit_key(_request(app, cookie=token, client="203.0.113.2")) == "user:demo:alice:203.0.113.2"
 
 
 # ---- four-eyes fails closed ---------------------------------------------------------------------
@@ -121,7 +121,9 @@ async def test_approval_fails_closed_when_investigation_missing(tmp_path) -> Non
 
 # ---- OIDC verification does not block the event loop ------------------------------------------
 async def test_verify_oidc_is_async_and_maps_errors() -> None:
-    svc = TokenService(Settings(auth_secret_key=SECRET, app_env="test"))
+    svc = TokenService(
+        Settings(auth_secret_key=SECRET, app_env="test", oidc_issuer="https://idp.test", oidc_audience="gs")
+    )
     calls: list[str] = []
 
     class FakeJWKS:

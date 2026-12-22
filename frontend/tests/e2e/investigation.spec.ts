@@ -14,7 +14,7 @@ test("investigate → inspect multi-hop path → approve simulated action → au
   await expect(page.getByText("Security overview")).toBeVisible();
   await page.getByRole("link", { name: "Alerts" }).first().click();
   await page.getByRole("button", { name: /ALT-1001/ }).click();
-  await page.getByRole("button", { name: "Investigate ALT-1001" }).click();
+  await page.getByRole("link", { name: "Investigate ALT-1001" }).click();
   await page.getByRole("button", { name: "Investigate", exact: true }).click();
 
   // 5-8: agent runs graph tools; multi-hop path, evidence and deterministic risk appear
