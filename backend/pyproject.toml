@@ -8,7 +8,7 @@ dependencies = [
     "uvicorn[standard]==0.54.0",
     "pydantic==2.14.0",
     "pydantic-settings==2.15.0",
-    "falkordb==1.7.1",
+    "falkordb==1.8.2",
     "redis==8.1.0",
     "openai==3.27.0",
     "aiosqlite==0.22.1",
