@@ -42,7 +42,7 @@ export function GraphExplorerPage() {
             <label>
               <span className="sr-only">Search entity</span>
               <Search className="absolute left-2 top-2 size-4 text-faint" aria-hidden />
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by id, host, IP, user…" maxLength={64} className="w-64 rounded-lg border border-line-strong bg-bg py-1.5 pl-8 pr-2 text-[13px] outline-none focus:border-sky-400" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by id, host, IP, user…" maxLength={64} className="w-64 rounded-lg border border-line-strong bg-bg py-1.5 pl-8 pr-2 text-[13px] focus:border-sky-400" />
             </label>
             {search.data && q.length >= 2 && (
               <ul className="absolute z-20 mt-1 max-h-64 w-80 overflow-y-auto rounded-lg border border-line-strong bg-panel shadow-xl">

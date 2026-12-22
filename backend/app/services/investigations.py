@@ -8,6 +8,8 @@ import time
 from datetime import timedelta
 from typing import Any
 
+import aiosqlite
+
 from app.actions.executor import ActionExecutor
 from app.agents.context import InvestigationContext
 from app.agents.findings import (
@@ -80,6 +82,7 @@ class InvestigationService:
         self.projection = GraphProjection(graph)
         self._sem = asyncio.Semaphore(settings.agent_max_concurrent_investigations)
         self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._starting = 0  # accepted by create() but not yet in _tasks
 
     # ---- create ----------------------------------------------------------------------------
     def resolve_target(self, req: InvestigationRequest) -> str:
@@ -105,13 +108,20 @@ class InvestigationService:
         if not principal.can(Permission.CREATE_INVESTIGATION):
             raise PermissionDeniedError("Starting investigations requires the investigator or admin role.")
         target_id = self.resolve_target(req)
+        # Check and reserve with no await in between, so concurrent requests cannot all pass the cap.
+        if len(self._tasks) + self._starting >= self.s.agent_max_concurrent_investigations * 2:
+            raise RateLimitedError("Investigation queue is full; try again shortly.")
+        self._starting += 1
+        try:
+            return await self._start(principal, req, target_id)
+        finally:
+            self._starting -= 1
+
+    async def _start(self, principal: Principal, req: InvestigationRequest, target_id: str) -> InvestigationResult:
         repo = GraphRepository(self.graph, principal.tenant)
         target = await repo.get_entity(target_id)
         if target is None:
             raise NotFoundError(f"Target {target_id} was not found in the graph.", details={"target_id": target_id})
-        active = sum(1 for t in self._tasks.values() if not t.done())
-        if active >= self.s.agent_max_concurrent_investigations * 2:
-            raise RateLimitedError("Investigation queue is full; try again shortly.")
         provider: LLMProvider = self.provider_factory()
         inv_id = new_id("INV")
         result = InvestigationResult(
@@ -125,34 +135,42 @@ class InvestigationService:
             created_at=now_iso(),
             provider=ProviderInfo(name=provider.name, model=provider.model, is_mock=provider.is_mock, api=provider.api),
         )
-        await self.store.save(result)
-        await self.audit.record(
-            actor=principal.id,
-            actor_role=principal.role,
-            tenant=principal.tenant,
-            event_type="investigation.created",
-            resource_type="investigation",
-            resource_id=inv_id,
-            details={"target_id": target.id, "provider": provider.name, "provider_is_mock": provider.is_mock},
-        )
-        await self.traces.append(
-            inv_id,
-            "investigation.created",
-            {
-                "target_id": target.id,
-                "requested_by": principal.id,
-                "provider": provider.name,
-                "provider_is_mock": provider.is_mock,
-                "model": provider.model,
-                "limits": {
-                    "max_steps": self.s.agent_max_steps,
-                    "max_tool_calls": self.s.agent_max_tool_calls,
-                    "max_depth": self.s.agent_max_traversal_depth,
-                    "timeout_s": self.s.agent_investigation_timeout_seconds,
-                    "token_budget": self.s.agent_token_budget,
-                },
-            },
-        )
+        try:
+            async with self.db.transaction() as conn:
+                await self._check_daily_limit(conn, principal, provider)
+                await self.store.save(result, conn=conn)
+                await self.audit.record(
+                    actor=principal.id,
+                    actor_role=principal.role,
+                    tenant=principal.tenant,
+                    event_type="investigation.created",
+                    resource_type="investigation",
+                    resource_id=inv_id,
+                    details={"target_id": target.id, "provider": provider.name, "provider_is_mock": provider.is_mock},
+                    conn=conn,
+                )
+                await self.traces.append(
+                    inv_id,
+                    "investigation.created",
+                    {
+                        "target_id": target.id,
+                        "requested_by": principal.id,
+                        "provider": provider.name,
+                        "provider_is_mock": provider.is_mock,
+                        "model": provider.model,
+                        "limits": {
+                            "max_steps": self.s.agent_max_steps,
+                            "max_tool_calls": self.s.agent_max_tool_calls,
+                            "max_depth": self.s.agent_max_traversal_depth,
+                            "timeout_s": self.s.agent_investigation_timeout_seconds,
+                            "token_budget": self.s.agent_token_budget,
+                        },
+                    },
+                    conn=conn,
+                )
+        except BaseException:
+            await provider.aclose()
+            raise
         task = asyncio.create_task(self._run(principal, result, provider), name=f"investigation-{inv_id}")
         self._tasks[inv_id] = task
 
@@ -161,6 +179,14 @@ class InvestigationService:
 
         task.add_done_callback(_forget)
         return result
+
+    async def _check_daily_limit(self, conn: aiosqlite.Connection, principal: Principal, provider: LLMProvider) -> None:
+        limit = self.s.agent_max_investigations_per_user_per_day
+        if not limit or provider.is_mock:
+            return
+        since = to_iso(utcnow() - timedelta(days=1))
+        if await self.store.started_since(conn, principal.tenant, principal.id, since) >= limit:
+            raise RateLimitedError(f"Daily limit of {limit} investigations per user reached; try again later.")
 
     async def wait(self, investigation_id: str, max_seconds: float = 120, cancel_on_timeout: bool = False) -> None:
         task = self._tasks.get(investigation_id)
@@ -185,30 +211,43 @@ class InvestigationService:
     async def _run(self, principal: Principal, result: InvestigationResult, provider: LLMProvider) -> None:
         investigation_id_var.set(result.id)
         started = time.perf_counter()
-        async with self._sem:
-            result.status = "running"
-            await self.store.save(result)
-            await self.traces.append(result.id, "investigation.running", {})
-            try:
-                await asyncio.wait_for(
+        # Everything, including the wait for a slot, is inside the try: otherwise an early failure would
+        # leave the investigation "queued" or "running" for ever and never close the provider.
+        flags: list[dict[str, str]] | None = None
+        try:
+            async with self._sem:
+                result.status = "running"
+                await self.store.save(result)
+                await self.traces.append(result.id, "investigation.running", {})
+                flags = await asyncio.wait_for(
                     self._investigate(principal, result, provider),
                     timeout=self.s.agent_investigation_timeout_seconds + 30,
                 )
-            except asyncio.CancelledError:
-                result.status, result.error = "failed", "Cancelled during shutdown."
-                result.completed_at = now_iso()
-                await self._persist_failure(principal, result)
-                raise
-            except Exception as exc:
-                log.exception("investigation.failed")
-                result.status = "failed"
-                result.error = exc.message if isinstance(exc, AppError) else "Internal error during investigation."
-                result.completed_at = now_iso()
-                await self._persist_failure(principal, result)
-            finally:
-                await provider.aclose()
-                INVESTIGATIONS.labels(status=result.status).inc()
-                INVESTIGATION_LATENCY.labels(status=result.status).observe(time.perf_counter() - started)
+        except asyncio.CancelledError:
+            await self._fail(principal, result, "Cancelled during shutdown.")
+            raise
+        except Exception as exc:
+            log.exception("investigation.failed")
+            message = exc.message if isinstance(exc, AppError) else "Internal error during investigation."
+            await self._fail(principal, result, message)
+        finally:
+            await provider.aclose()
+            INVESTIGATIONS.labels(status=result.status).inc()
+            INVESTIGATION_LATENCY.labels(status=result.status).observe(time.perf_counter() - started)
+        if flags is not None:
+            # Best effort, after the result is committed: a slow graph cannot turn it into a failure.
+            try:
+                await self.projection.write_investigation(result, flags)
+            except Exception:
+                log.warning("investigation.graph_projection_failed")
+
+    async def _fail(self, principal: Principal, result: InvestigationResult, message: str) -> None:
+        stored = await self.store.get(principal.tenant, result.id)
+        if stored is not None and stored.status in ("completed", "inconclusive"):
+            result.status = stored.status  # committed just before the interruption: keep it
+            return
+        result.status, result.error, result.completed_at = "failed", message, now_iso()
+        await self._persist_failure(principal, result)
 
     async def _persist_failure(self, principal: Principal, result: InvestigationResult) -> None:
         try:
@@ -226,7 +265,9 @@ class InvestigationService:
         except Exception:
             log.exception("investigation.persist_failure_failed")
 
-    async def _investigate(self, principal: Principal, result: InvestigationResult, provider: LLMProvider) -> None:
+    async def _investigate(
+        self, principal: Principal, result: InvestigationResult, provider: LLMProvider
+    ) -> list[dict[str, str]]:
         repo = GraphRepository(self.graph, principal.tenant)
         as_of = await repo.as_of(self.s.demo_mode, utcnow())
         ctx = InvestigationContext(
@@ -255,7 +296,7 @@ class InvestigationService:
             trace=trace,
         )
         outcome = await orch.run(ctx)
-        await self._finalize(principal, result, ctx, outcome.finish, outcome.stats, outcome.llm_errors, as_of)
+        return await self._finalize(principal, result, ctx, outcome.finish, outcome.stats, outcome.llm_errors, as_of)
 
     async def _finalize(
         self,
@@ -266,7 +307,7 @@ class InvestigationService:
         stats: InvestigationStats,
         llm_errors: list[str],
         as_of: Any,
-    ) -> None:
+    ) -> list[dict[str, str]]:
         weights = load_weights(self.s.risk_weights_file)
         risk = RiskEngine(weights).evaluate(ctx) if ctx.target is not None else None
         proposals: list[ProposedAction] = PolicyEngine(weights).recommend(ctx, risk) if risk else []
@@ -385,10 +426,7 @@ class InvestigationService:
                 },
                 conn=conn,
             )
-        try:
-            await self.projection.write_investigation(result, _flags(ctx, actions))
-        except Exception:
-            log.warning("investigation.graph_projection_failed")
+        return _flags(ctx, actions)
 
     # ---- queries ---------------------------------------------------------------------------
     async def get(self, principal: Principal, investigation_id: str) -> InvestigationResult:

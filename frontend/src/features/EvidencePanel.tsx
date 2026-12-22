@@ -27,7 +27,8 @@ export function EvidenceCard({ e, highlighted }: { e: EvidenceItem; highlighted?
         <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-rose-500/10 p-2 text-rose-200">
           <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           Contains text that looks like instructions to an AI agent ({e.injection_signals.join(", ")}). Shown as untrusted data; it
-          had no effect on tools, policy or scoring.
+          had no effect on tools or policy.{" "}
+          {e.excluded_from_scoring ? "It was left out of the risk score." : "It still counts toward the risk score, because it supports the alert."}
         </p>
       )}
       <blockquote className="mt-1.5 border-l-2 border-line-strong pl-2 text-muted">

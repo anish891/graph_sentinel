@@ -106,7 +106,7 @@ class TokenService:
 
     # ---- OIDC --------------------------------------------------------------------------------
     async def verify_oidc(self, token: str) -> Principal:
-        if self._jwks is None:
+        if self._jwks is None or not (self.settings.oidc_issuer and self.settings.oidc_audience):
             raise AuthenticationRequiredError("OIDC is not configured.")
         try:
             # PyJWKClient fetches the JWKS with blocking HTTP on a cache miss; run it in a worker thread so a

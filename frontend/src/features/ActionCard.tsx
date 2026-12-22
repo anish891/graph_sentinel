@@ -109,7 +109,7 @@ export function ActionCard({ action, onRef, requesterId }: { action: Recommended
               onChange={(e) => setComment(e.target.value)}
               maxLength={1000}
               rows={2}
-              className="mt-1 w-full rounded-lg border border-line-strong bg-bg p-2 text-ink outline-none focus:border-sky-400"
+              className="mt-1 w-full rounded-lg border border-line-strong bg-bg p-2 text-ink focus:border-sky-400"
             />
           </label>
           {mode === "approve" && (

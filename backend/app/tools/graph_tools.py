@@ -551,6 +551,9 @@ class GetEvidenceTool(Tool[EvidenceArgs]):
             p = row.node.properties
             summary = str(p.get("summary", ""))
             signals = injection_signals(summary) + injection_signals(row.claim)
+            # Text that looks like instructions may only cost evidence its power to *lower* risk. Otherwise an
+            # attacker who can write to a log could plant a phrase to hide the records that incriminate them.
+            excluded = bool(signals) and row.stance != "supports"
             item = EvidenceItem(
                 id=row.node.id,
                 kind=str(p.get("kind", "unknown")),
@@ -566,8 +569,8 @@ class GetEvidenceTool(Tool[EvidenceArgs]):
                 freshness=freshness(p.get("observed_at"), ctx.as_of, weights.evidence_half_life_days),
                 suspected_prompt_injection=bool(signals),
                 injection_signals=sorted(set(signals)),
-                excluded_from_scoring=bool(signals),
-                exclusion_reason="suspected prompt injection in evidence text" if signals else None,
+                excluded_from_scoring=excluded,
+                exclusion_reason="suspected prompt injection in evidence text" if excluded else None,
             )
             ctx.evidence[item.id] = item
             ctx.add_nodes([row.node, row.target])
@@ -590,7 +593,7 @@ class GetEvidenceTool(Tool[EvidenceArgs]):
         return ToolOutput(
             summary=(
                 f"{len(sup)} supporting and {len(con)} contradicting evidence records"
-                + (f"; {len(flagged)} flagged as suspected prompt injection and excluded" if flagged else "")
+                + (f"; {len(flagged)} flagged as suspected prompt injection" if flagged else "")
                 + "."
             ),
             data={
@@ -605,7 +608,7 @@ class GetEvidenceTool(Tool[EvidenceArgs]):
                         "observed_at": i.observed_at,
                         "confidence": i.confidence,
                         "freshness": i.freshness,
-                        "claim": i.claim,
+                        "untrusted_claim": wrap_untrusted(i.claim, 300),
                         "untrusted_summary": wrap_untrusted(i.summary, 300),
                         "suspected_prompt_injection": i.suspected_prompt_injection,
                     }

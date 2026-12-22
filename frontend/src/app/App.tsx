@@ -1,22 +1,32 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 
 import { Spinner } from "../components/ui";
 import { AuthProvider, useAuth } from "../hooks/useAuth";
 import { ApiError } from "../lib/api";
-import { AlertsPage } from "../pages/AlertsPage";
-import { ApprovalsPage } from "../pages/ApprovalsPage";
-import { AuditPage } from "../pages/AuditPage";
-import { DashboardPage } from "../pages/DashboardPage";
-import { GraphExplorerPage } from "../pages/GraphExplorerPage";
-import { HistoryPage } from "../pages/HistoryPage";
-import { InvestigationPage, NewInvestigationPage } from "../pages/InvestigationPage";
 import { LoginPage } from "../pages/LoginPage";
-import { SettingsPage } from "../pages/SettingsPage";
 import { Layout } from "./Layout";
 
+// Each page is its own chunk; Layout shows a spinner while one loads.
+const AlertsPage = lazy(() => import("../pages/AlertsPage").then((p) => ({ default: p.AlertsPage })));
+const ApprovalsPage = lazy(() => import("../pages/ApprovalsPage").then((p) => ({ default: p.ApprovalsPage })));
+const AuditPage = lazy(() => import("../pages/AuditPage").then((p) => ({ default: p.AuditPage })));
+const DashboardPage = lazy(() => import("../pages/DashboardPage").then((p) => ({ default: p.DashboardPage })));
+const GraphExplorerPage = lazy(() => import("../pages/GraphExplorerPage").then((p) => ({ default: p.GraphExplorerPage })));
+const HistoryPage = lazy(() => import("../pages/HistoryPage").then((p) => ({ default: p.HistoryPage })));
+const InvestigationPage = lazy(() => import("../pages/InvestigationPage").then((p) => ({ default: p.InvestigationPage })));
+const NewInvestigationPage = lazy(() => import("../pages/InvestigationPage").then((p) => ({ default: p.NewInvestigationPage })));
+const SettingsPage = lazy(() => import("../pages/SettingsPage").then((p) => ({ default: p.SettingsPage })));
+
 export function makeQueryClient() {
-  return new QueryClient({
+  // An expired session can surface on any request: drop the principal so the login page is shown.
+  const onError = (err: unknown) => {
+    if (err instanceof ApiError && err.status === 401) client.setQueryData(["me"], null);
+  };
+  const client: QueryClient = new QueryClient({
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
         staleTime: 5_000,
@@ -26,6 +36,7 @@ export function makeQueryClient() {
       },
     },
   });
+  return client;
 }
 
 function Gate() {

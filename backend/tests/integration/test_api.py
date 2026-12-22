@@ -32,6 +32,7 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
             "llm_provider": "mock",
             "log_level": "WARNING",
             "rate_limit_per_minute": 10000,
+            "login_rate_limit_per_minute": 10000,
             "max_request_bytes": 4096,
         }
     )

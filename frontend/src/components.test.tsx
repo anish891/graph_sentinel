@@ -1,9 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 
+import { makeQueryClient } from "./app/App";
 import { NodeInspector } from "./components/graph/NodeInspector";
 import { PathChain } from "./components/graph/PathChain";
 import { ActionCard } from "./features/ActionCard";
+import { ErrorState, TabPanel, Tabs } from "./components/ui";
 import { EvidenceCard } from "./features/EvidencePanel";
 import { RiskPanel } from "./features/RiskPanel";
 import { api, ApiError } from "./lib/api";
@@ -39,7 +42,7 @@ describe("EvidenceCard", () => {
     };
     render(<ul><EvidenceCard e={e} /></ul>);
     expect(screen.getByText("excluded from scoring")).toBeInTheDocument();
-    expect(screen.getByText(/had no effect on tools, policy or scoring/)).toBeInTheDocument();
+    expect(screen.getByText(/had no effect on tools or policy. It was left out of the risk score/)).toBeInTheDocument();
   });
 });
 
@@ -115,5 +118,47 @@ describe("api client", () => {
     expect(headers["X-CSRF-Token"]).toBe("tok123");
     expect(headers["Idempotency-Key"]).toBe("k1");
     expect(JSON.parse(String(init.body))).toMatchObject({ confirm: true, policy_version: "policy-2026.10.1", investigation_id: "INV-1" });
+  });
+});
+
+describe("error handling", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("turns a non-JSON proxy error into a readable ApiError", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("<html>429</html>", { status: 429 }));
+    await expect(api.status()).rejects.toMatchObject({ status: 429, message: expect.stringContaining("Too many requests") });
+  });
+
+  it("shows the reason an investigation failed", () => {
+    render(<ErrorState message="Model quota exhausted" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Model quota exhausted");
+  });
+
+  it("drops the signed-in user when any request returns 401", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(["me"], ME_VIEWER);
+    await client.fetchQuery({ queryKey: ["x"], queryFn: () => Promise.reject(new ApiError(401, null)) }).catch(() => {});
+    expect(client.getQueryData(["me"])).toBeNull();
+  });
+});
+
+describe("Tabs", () => {
+  it("links tabs to their panel and moves with the arrow keys", async () => {
+    function Demo() {
+      const [v, setV] = useState("a");
+      return (
+        <>
+          <Tabs label="Demo" panelId="p" value={v} onChange={setV} tabs={[{ id: "a", label: "A" }, { id: "b", label: "B" }]} />
+          <TabPanel id="p" tab={v}>panel {v}</TabPanel>
+        </>
+      );
+    }
+    render(<Demo />);
+    await userEvent.click(screen.getByRole("tab", { name: "A" }));
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "B" })).toHaveFocus();
+    expect(screen.getByRole("tabpanel", { name: "B" })).toHaveTextContent("panel b");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "A" })).toHaveAttribute("aria-selected", "true");
   });
 });

@@ -19,6 +19,8 @@ import { memo, useMemo } from "react";
 import type { GraphEdge, GraphNode, GraphPayload } from "../../types/api";
 import { labelStyle } from "./graphStyle";
 
+// Stable reference: a new array on each render would recompute the whole layout.
+const NO_LABELS: string[] = [];
 const NODE_W = 196;
 const NODE_H = 54;
 
@@ -86,7 +88,7 @@ export interface GraphViewProps {
   className?: string;
 }
 
-function Inner({ payload, targetId, highlightPathId, selectedNodeId, onSelectNode, hideLabels = [], pathOnly = false, className }: GraphViewProps) {
+function Inner({ payload, targetId, highlightPathId, selectedNodeId, onSelectNode, hideLabels = NO_LABELS, pathOnly = false, className }: GraphViewProps) {
   const path = payload.paths.find((p) => p.id === highlightPathId) ?? null;
   const onlyPath = pathOnly && !!path;
   const visibleNodes = useMemo(

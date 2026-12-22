@@ -67,7 +67,14 @@ class InvestigationStore:
         return InvestigationResult.model_validate_json(row["result_json"]) if row else None
 
     async def list_page(
-        self, tenant: str, *, offset: int, limit: int, status: str | None = None, target_id: str | None = None
+        self,
+        tenant: str,
+        *,
+        offset: int,
+        limit: int,
+        status: str | None = None,
+        target_id: str | None = None,
+        ids: list[str] | None = None,
     ) -> tuple[list[InvestigationSummary], int]:
         where, params = ["tenant = ?"], [tenant]
         if status:
@@ -76,6 +83,9 @@ class InvestigationStore:
         if target_id:
             where.append("target_id = ?")
             params.append(target_id)
+        if ids:
+            where.append(f"id IN ({','.join('?' for _ in ids)})")
+            params.extend(ids)
         clause = " AND ".join(where)
         total_row = await self.db.fetchone(f"SELECT count(*) AS c FROM investigations WHERE {clause}", params)
         rows = await self.db.fetchall(
@@ -114,6 +124,16 @@ class InvestigationStore:
         out["high_risk"] = int(high["c"]) if high else 0
         return out
 
+    async def started_since(self, conn: aiosqlite.Connection, tenant: str, user: str, since: str) -> int:
+        """Real-LLM investigations a user started since `since` (inside the caller's transaction)."""
+        async with conn.execute(
+            "SELECT count(*) AS c FROM investigations "
+            "WHERE tenant = ? AND requested_by = ? AND provider_is_mock = 0 AND created_at >= ?",
+            (tenant, user, since),
+        ) as cur:
+            row = await cur.fetchone()
+        return int(row["c"]) if row else 0
+
     async def mark_interrupted(self) -> int:
         """Investigations still running when the process stopped cannot be resumed: fail them honestly."""
         rows = await self.db.fetchall("SELECT id, result_json FROM investigations WHERE status IN ('queued','running')")
@@ -130,31 +150,41 @@ class TraceStore:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    async def append(self, investigation_id: str, kind: str, payload: dict[str, Any]) -> TraceEvent:
-        async with self.db.transaction() as conn:
-            async with conn.execute(
-                "SELECT seq, hash FROM trace_events WHERE investigation_id = ? ORDER BY seq DESC LIMIT 1",
-                (investigation_id,),
-            ) as cur:
-                last = await cur.fetchone()
-            seq = (last["seq"] + 1) if last else 1
-            prev = last["hash"] if last else GENESIS_HASH
-            ts = now_iso()
-            eid = new_id("evt")
-            record = {
-                "id": eid,
-                "investigation_id": investigation_id,
-                "seq": seq,
-                "ts": ts,
-                "kind": kind,
-                "payload": payload,
-            }
-            h = chain_hash(prev, record)
-            await conn.execute(
-                "INSERT INTO trace_events (id, investigation_id, seq, ts, kind, payload_json, prev_hash, hash) "
-                "VALUES (?,?,?,?,?,?,?,?)",
-                (eid, investigation_id, seq, ts, kind, json.dumps(payload, default=str), prev, h),
-            )
+    async def append(
+        self, investigation_id: str, kind: str, payload: dict[str, Any], *, conn: aiosqlite.Connection | None = None
+    ) -> TraceEvent:
+        """Append an event. Pass `conn` to include it in a caller's transaction."""
+        if conn is not None:
+            return await self._append(conn, investigation_id, kind, payload)
+        async with self.db.transaction() as c:
+            return await self._append(c, investigation_id, kind, payload)
+
+    async def _append(
+        self, conn: aiosqlite.Connection, investigation_id: str, kind: str, payload: dict[str, Any]
+    ) -> TraceEvent:
+        async with conn.execute(
+            "SELECT seq, hash FROM trace_events WHERE investigation_id = ? ORDER BY seq DESC LIMIT 1",
+            (investigation_id,),
+        ) as cur:
+            last = await cur.fetchone()
+        seq = (last["seq"] + 1) if last else 1
+        prev = last["hash"] if last else GENESIS_HASH
+        ts = now_iso()
+        eid = new_id("evt")
+        record = {
+            "id": eid,
+            "investigation_id": investigation_id,
+            "seq": seq,
+            "ts": ts,
+            "kind": kind,
+            "payload": payload,
+        }
+        h = chain_hash(prev, record)
+        await conn.execute(
+            "INSERT INTO trace_events (id, investigation_id, seq, ts, kind, payload_json, prev_hash, hash) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (eid, investigation_id, seq, ts, kind, json.dumps(payload, default=str), prev, h),
+        )
         return TraceEvent(
             id=eid,
             investigation_id=investigation_id,
@@ -286,11 +316,13 @@ class ActionStore:
         )
         return ([RecommendedAction.model_validate_json(r["doc_json"]) for r in rows], int(total["c"]) if total else 0)
 
-    async def pending_ids(self, tenant: str) -> list[str]:
+    async def overdue(self, tenant: str, now: str) -> list[RecommendedAction]:
+        """Pending actions past their approval window. Timestamps share one fixed-width UTC format."""
         rows = await self.db.fetchall(
-            "SELECT id FROM actions WHERE tenant = ? AND status = ?", (tenant, ActionStatus.PENDING_APPROVAL.value)
+            "SELECT doc_json FROM actions WHERE tenant = ? AND status = ? AND expires_at < ?",
+            (tenant, ActionStatus.PENDING_APPROVAL.value, now),
         )
-        return [r["id"] for r in rows]
+        return [RecommendedAction.model_validate_json(r["doc_json"]) for r in rows]
 
 
 class IdempotencyStore:

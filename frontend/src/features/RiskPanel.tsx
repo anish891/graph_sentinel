@@ -68,10 +68,10 @@ export function RiskPanel({ risk, onRef }: { risk: RiskAssessment; onRef: (r: Re
         <caption className="sr-only">Risk factor contributions</caption>
         <thead className="text-left text-[11px] uppercase tracking-wider text-faint">
           <tr>
-            <th className="pb-1 font-medium">Factor</th>
-            <th className="pb-1 font-medium">Weight</th>
-            <th className="pb-1 font-medium">Value</th>
-            <th className="pb-1 text-right font-medium">Points</th>
+            <th scope="col" className="pb-1 font-medium">Factor</th>
+            <th scope="col" className="pb-1 font-medium">Weight</th>
+            <th scope="col" className="pb-1 font-medium">Value</th>
+            <th scope="col" className="pb-1 text-right font-medium">Points</th>
           </tr>
         </thead>
         <tbody>

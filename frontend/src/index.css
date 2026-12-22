@@ -12,7 +12,7 @@
   --color-line-strong: #2a3b5c;
   --color-ink: #e6edf7;
   --color-muted: #8ea0bd;
-  --color-faint: #5d6f8f;
+  --color-faint: #7a8cab; /* at least 5:1 on every panel colour (WCAG AA needs 4.5:1) */
   --color-accent: #38bdf8;
   --color-accent-strong: #0ea5e9;
 

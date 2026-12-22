@@ -5,7 +5,7 @@
 | Component | Responsibility | Tech |
 |---|---|---|
 | **frontend** | SOC console (dashboard, alerts, investigation workspace, history, approvals, graph explorer, audit, settings). Talks only to `/api`. | React 19, TS strict, Vite, Tailwind 4, React Flow, TanStack Query, Radix Dialog |
-| **nginx** | Serves the SPA, reverse-proxies `/api` (single origin → no CORS), CSP + security headers, request rate limit, 64 KB body limit. | nginx-unprivileged |
+| **nginx** | Serves the SPA, reverse-proxies `/api` (single origin → no CORS), CSP + security headers, request rate limit, 64 KB body limit. | nginx (non-root) |
 | **backend** | HTTP API, auth, RBAC, agent orchestration, deterministic engines, persistence. | FastAPI, Pydantic v2, uvicorn |
 | **FalkorDB** | Authoritative security relationship graph + projection of completed investigations/actions. | FalkorDB v4.22 (pinned) |
 | **SQLite** | Transactional metadata: investigation documents, per-step traces, action state machine, idempotency keys, hash-chained audit log. | aiosqlite, WAL |

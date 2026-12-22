@@ -4,19 +4,21 @@
 
 `make demo` → FalkorDB (pinned `v4.22.0`, password, persistent volume, loopback-only port, health
 check, memory limit), backend (non-root uid 10001, health check, single worker), frontend (nginx
-unprivileged, health check, CSP). Only `127.0.0.1:8080` is published.
+1.30, non-root uid 101, health check, CSP). Only `127.0.0.1:8080` is published.
 
 ## Production checklist
 
 The settings validator **refuses to start** with `APP_ENV=production` if any of these is wrong:
-`DEMO_MODE=false`, `AUTH_MODE=oidc`, `LLM_PROVIDER≠mock`, no `*` in `CORS_ORIGINS`,
+`DEMO_MODE=false`, `AUTH_MODE=oidc` with `OIDC_ISSUER`, `OIDC_AUDIENCE` and `OIDC_JWKS_URL` set, `LLM_PROVIDER≠mock`, no `*` in `CORS_ORIGINS`,
 `MULTI_TENANT=false`. Additionally:
 
 1. **Secrets** (LLM API key, FalkorDB password, auth key) from your platform's secret store, injected
    as env vars; never baked into images. Azure OpenAI is only the LLM endpoint the backend calls — the
    application does not depend on any other Azure service and can run on any Docker host.
 2. **TLS** at the ingress / load balancer; set `X-Forwarded-*` (uvicorn runs with `--proxy-headers`).
-   Cookies become `Secure` automatically in production.
+   Send `Strict-Transport-Security` from that proxy. Production uses bearer tokens, not cookies; for a
+   demo behind TLS set `COOKIE_SECURE=true`. The bundled web UI only supports demo sign-in, so production
+   clients must obtain an OIDC token themselves and call the API. API docs pages are off in production.
 3. **FalkorDB** on a private network, `requirepass` (or ACL user via `FALKORDB_USERNAME`), TLS if
    crossing hosts (the image supports `TLS=1`), never publicly exposed, browser UI disabled.
 4. **One backend replica** with the bundled SQLite. To scale out: migrate to PostgreSQL (the SQL is

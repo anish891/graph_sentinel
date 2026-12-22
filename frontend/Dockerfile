@@ -1,16 +1,20 @@
 # syntax=docker/dockerfile:1.7
-FROM node:24.11.0-alpine AS build
+FROM node:24.24.0-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-# Unprivileged nginx (runs as uid 101, listens on 8080).
-FROM nginxinc/nginx-unprivileged:1.30.5-alpine3.24 AS runtime
-# Apply OS security updates published after the base image was built, then drop back to uid 101.
-USER root
-RUN apk upgrade --no-cache
+# Official image, run as uid 101 on port 8080. (nginxinc/nginx-unprivileged does the same, but its
+# releases lag behind nginx security fixes.) The slim variant leaves out modules we do not use.
+FROM nginx:1.30.9-alpine3.24-slim AS runtime
+# Apply OS security updates published after the base image was built, and keep the pid and temp files in
+# /tmp, the only writable path (see docker-compose.yml).
+RUN apk upgrade --no-cache \
+ && sed -i -e '/^user /d' -e 's,^pid .*,pid /tmp/nginx.pid;,' \
+      -e '/^http {/a \    client_body_temp_path /tmp/client_temp;\n    proxy_temp_path /tmp/proxy_temp;\n    fastcgi_temp_path /tmp/fastcgi_temp;\n    uwsgi_temp_path /tmp/uwsgi_temp;\n    scgi_temp_path /tmp/scgi_temp;' \
+      /etc/nginx/nginx.conf
 USER 101
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY security-headers.conf /etc/nginx/snippets/security-headers.conf

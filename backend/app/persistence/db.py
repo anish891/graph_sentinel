@@ -15,6 +15,8 @@ SQLite runs embedded (no extra server). For multi-replica deployments swap it fo
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import sqlite3
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -119,6 +121,8 @@ class Database:
     def __init__(self, path: str) -> None:
         self.path = path
         self._conn: aiosqlite.Connection | None = None
+        # Reads outside a transaction use their own connection, so they never see uncommitted rows.
+        self._read_conn: aiosqlite.Connection | None = None
         # Serialises write transactions within this process (SQLite has a single writer).
         self.write_lock = asyncio.Lock()
 
@@ -132,8 +136,16 @@ class Database:
         await self._conn.execute("PRAGMA busy_timeout=5000")
         await self._conn.execute("PRAGMA synchronous=NORMAL")
         await self.migrate()
+        if self.path != ":memory:":  # an in-memory database is private to its connection
+            self._read_conn = await aiosqlite.connect(self.path, isolation_level=None)
+            self._read_conn.row_factory = aiosqlite.Row
+            await self._read_conn.execute("PRAGMA busy_timeout=5000")
+            await self._read_conn.execute("PRAGMA query_only=ON")
 
     async def close(self) -> None:
+        if self._read_conn is not None:
+            await self._read_conn.close()
+            self._read_conn = None
         if self._conn is not None:
             await self._conn.close()
             self._conn = None
@@ -196,19 +208,25 @@ class Database:
     async def transaction(self) -> AsyncIterator[aiosqlite.Connection]:
         """IMMEDIATE transaction: takes the write lock up front, so check-then-write is atomic."""
         async with self.write_lock:
-            await self.conn.execute("BEGIN IMMEDIATE")
+            # BEGIN and COMMIT are inside the try: a cancellation or failure in either must not leave the
+            # only write connection inside an open transaction (every later write would fail).
             try:
+                await self.conn.execute("BEGIN IMMEDIATE")
                 yield self.conn
-            except BaseException:
-                await self.conn.execute("ROLLBACK")
-                raise
-            else:
                 await self.conn.execute("COMMIT")
+            except BaseException:
+                await asyncio.shield(self._rollback())
+                raise
+
+    async def _rollback(self) -> None:
+        # "no transaction is active": BEGIN never took effect, or a cancelled COMMIT already did.
+        with contextlib.suppress(sqlite3.OperationalError):
+            await self.conn.execute("ROLLBACK")
 
     async def fetchone(self, sql: str, params: Iterable[Any] = ()) -> aiosqlite.Row | None:
-        async with self.conn.execute(sql, tuple(params)) as cur:
+        async with (self._read_conn or self.conn).execute(sql, tuple(params)) as cur:
             return await cur.fetchone()
 
     async def fetchall(self, sql: str, params: Iterable[Any] = ()) -> list[aiosqlite.Row]:
-        async with self.conn.execute(sql, tuple(params)) as cur:
+        async with (self._read_conn or self.conn).execute(sql, tuple(params)) as cur:
             return list(await cur.fetchall())

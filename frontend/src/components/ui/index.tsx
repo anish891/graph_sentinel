@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import clsx from "clsx";
 import { AlertTriangle, Inbox, Loader2, RefreshCw, X } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode } from "react";
 import { useState } from "react";
 
 import { ApiError } from "../../lib/api";
@@ -31,11 +31,8 @@ export function Card({ title, actions, children, className, bodyClassName }: {
 
 type Variant = "primary" | "secondary" | "ghost" | "danger" | "success";
 
-export function Button({ variant = "secondary", size = "md", loading, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: Variant;
-  size?: "sm" | "md";
-  loading?: boolean;
-}) {
+/** Button look for elements that are not buttons (a link must not contain a <button>). */
+export function buttonClass(variant: Variant = "secondary", size: "sm" | "md" = "md", className?: string): string {
   const styles: Record<Variant, string> = {
     primary: "bg-accent-strong text-slate-950 hover:bg-accent font-semibold",
     secondary: "border border-line-strong bg-panel-2 text-ink hover:bg-line",
@@ -43,17 +40,21 @@ export function Button({ variant = "secondary", size = "md", loading, className,
     danger: "bg-rose-600/90 text-white hover:bg-rose-500 font-semibold",
     success: "bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-semibold",
   };
+  return clsx(
+    "inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+    size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-2 text-sm",
+    styles[variant],
+    className,
+  );
+}
+
+export function Button({ variant, size, loading, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: Variant;
+  size?: "sm" | "md";
+  loading?: boolean;
+}) {
   return (
-    <button
-      {...rest}
-      disabled={rest.disabled || loading}
-      className={clsx(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "px-2.5 py-1 text-xs" : "px-3.5 py-2 text-sm",
-        styles[variant],
-        className,
-      )}
-    >
+    <button {...rest} disabled={rest.disabled || loading} className={buttonClass(variant, size, className)}>
       {loading && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
       {children}
     </button>
@@ -138,8 +139,9 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const msg = error instanceof ApiError ? error.message : "Something went wrong while loading this data.";
+/** Pass `message` for text the backend wrote for users; other errors stay generic. */
+export function ErrorState({ error, message, onRetry }: { error?: unknown; message?: string; onRetry?: () => void }) {
+  const msg = message ? message : error instanceof ApiError ? error.message : "Something went wrong while loading this data.";
   const rid = error instanceof ApiError ? error.requestId : null;
   return (
     <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border border-rose-500/30 bg-rose-500/5 p-4 text-sm">
@@ -179,28 +181,52 @@ export function KeyValue({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-export function Tabs<T extends string>({ tabs, value, onChange, label }: {
+/** Pair with <TabPanel id={panelId}>. Arrow keys, Home and End move between tabs. */
+export function Tabs<T extends string>({ tabs, value, onChange, label, panelId }: {
   tabs: { id: T; label: ReactNode }[];
   value: T;
   onChange: (v: T) => void;
   label: string;
+  panelId: string;
 }) {
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = tabs.findIndex((t) => t.id === value);
+    const last = tabs.length - 1;
+    const next = { ArrowRight: i === last ? 0 : i + 1, ArrowLeft: i === 0 ? last : i - 1, Home: 0, End: last }[e.key];
+    const tab = next === undefined ? undefined : tabs[next];
+    if (!tab) return;
+    e.preventDefault();
+    onChange(tab.id);
+    document.getElementById(`${panelId}-tab-${tab.id}`)?.focus();
+  };
   return (
-    <div role="tablist" aria-label={label} className="flex gap-1 border-b border-line">
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className="flex gap-1 overflow-x-auto border-b border-line">
       {tabs.map((t) => (
         <button
           key={t.id}
+          id={`${panelId}-tab-${t.id}`}
           role="tab"
+          type="button"
           aria-selected={value === t.id}
+          aria-controls={panelId}
+          tabIndex={value === t.id ? 0 : -1}
           onClick={() => onChange(t.id)}
           className={clsx(
-            "-mb-px border-b-2 px-3 py-2 text-[13px] transition-colors",
+            "-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] transition-colors",
             value === t.id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink",
           )}
         >
           {t.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+export function TabPanel({ id, tab, className, children }: { id: string; tab: string; className?: string; children: ReactNode }) {
+  return (
+    <div role="tabpanel" id={id} aria-labelledby={`${id}-tab-${tab}`} tabIndex={0} className={className}>
+      {children}
     </div>
   );
 }

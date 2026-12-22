@@ -17,7 +17,7 @@ env: ## Create .env from the template with generated local-only secrets (never o
 	  cp .env.example .env; \
 	  PW=$$(python3 -c "import secrets;print(secrets.token_urlsafe(24))"); \
 	  SK=$$(python3 -c "import secrets;print(secrets.token_urlsafe(48))"); \
-	  sed -i.bak -e "s|^FALKORDB_PASSWORD=.*|FALKORDB_PASSWORD=$$PW|" -e "s|^AUTH_SECRET_KEY=.*|AUTH_SECRET_KEY=$$SK|" .env && rm -f .env.bak; \
+	  sed -i.bak -e "s|^FALKORDB_PASSWORD=.*|FALKORDB_PASSWORD=$$PW|" -e "s|^AUTH_SECRET_KEY=.*|AUTH_SECRET_KEY=$$SK|" .env && rm -f .env.bak; chmod 600 .env; \
 	  echo "created .env (add your Azure OpenAI settings there if you have them)"; fi
 
 setup: env ## Install backend (uv) and frontend (npm) dependencies + Playwright browser
@@ -120,10 +120,13 @@ backup: ## Snapshot FalkorDB (BGSAVE) and the metadata DB into ./backups/<timest
 	echo "backup written to backups/$$TS"
 
 restore: ## Restore from BACKUP=backups/<timestamp> (stops the stack briefly)
-	@test -n "$(BACKUP)" || (echo "usage: make restore BACKUP=backups/<timestamp>"; exit 2)
+	@test -f "$(BACKUP)/graphsentinel.db" || (echo "usage: make restore BACKUP=backups/<timestamp>"; exit 2)
 	$(COMPOSE) stop backend falkordb
 	$(COMPOSE) cp $(BACKUP)/dump.rdb falkordb:/var/lib/falkordb/data/dump.rdb
-	$(COMPOSE) cp $(BACKUP)/graphsentinel.db backend:/app/runtime/graphsentinel.db
+	# A leftover -wal/-shm belongs to the old database and would corrupt the restored one.
+	$(COMPOSE) run --rm -T --no-deps --user 0 --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER backend sh -c \
+	  'cd /app/runtime && rm -f graphsentinel.db-wal graphsentinel.db-shm && cat > graphsentinel.db && chown 10001:10001 graphsentinel.db' \
+	  < $(BACKUP)/graphsentinel.db
 	$(COMPOSE) start falkordb backend
 
 clean: ## Remove local caches and build output (not data volumes)

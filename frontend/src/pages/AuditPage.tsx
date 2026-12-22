@@ -48,7 +48,7 @@ export function AuditPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-[12px]">
               <thead className="text-left text-[11px] uppercase tracking-wider text-faint">
-                <tr><th className="py-2 font-medium">#</th><th className="py-2 font-medium">Time</th><th className="py-2 font-medium">Event</th><th className="py-2 font-medium">Actor</th><th className="py-2 font-medium">Resource</th><th className="py-2 font-medium">Details</th><th className="py-2 font-medium">Hash</th></tr>
+                <tr><th scope="col" className="py-2 font-medium">#</th><th scope="col" className="py-2 font-medium">Time</th><th scope="col" className="py-2 font-medium">Event</th><th scope="col" className="py-2 font-medium">Actor</th><th scope="col" className="py-2 font-medium">Resource</th><th scope="col" className="py-2 font-medium">Details</th><th scope="col" className="py-2 font-medium">Hash</th></tr>
               </thead>
               <tbody>
                 {events.data.items.map((e) => (
