@@ -8,7 +8,7 @@ RUN npm run build
 
 # Official image, run as uid 101 on port 8080. (nginxinc/nginx-unprivileged does the same, but its
 # releases lag behind nginx security fixes.) The slim variant leaves out modules we do not use.
-FROM nginx:1.30.9-alpine3.24-slim AS runtime
+FROM nginx:1.31-alpine3.24-slim AS runtime
 # Apply OS security updates published after the base image was built, and keep the pid and temp files in
 # /tmp, the only writable path (see docker-compose.yml).
 RUN apk upgrade --no-cache \
