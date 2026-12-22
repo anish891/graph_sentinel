@@ -5,7 +5,7 @@ name: graphsentinel
 services:
   falkordb:
     # Pinned for reproducible builds. Upgrade deliberately and re-run `make test-graph`.
-    image: falkordb/falkordb:v4.22.0
+    image: falkordb/falkordb:6.4.0
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     environment:
